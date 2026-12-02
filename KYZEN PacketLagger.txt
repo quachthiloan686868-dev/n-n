@@ -1,0 +1,1264 @@
+local Players      = game:GetService("Players")
+local UIS          = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RS           = game:GetService("ReplicatedStorage")
+local HttpService  = game:GetService("HttpService")
+local SoundService = game:GetService("SoundService")
+local RunService   = game:GetService("RunService")
+
+local LP = Players.LocalPlayer
+local CONFIG_FILE = "KYZENPacketLagger_Config.json"
+
+-- ============ RE-EXECUTE ============
+local SCRIPT_VERSION = "v30"
+local function handleReExecute()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local oldGui = pg and pg:FindFirstChild("KYZENPacketLagger")
+    if not oldGui then return false end
+    local oldVersion = nil
+    pcall(function() oldVersion = oldGui:GetAttribute("Version") end)
+    if oldVersion == SCRIPT_VERSION then
+        local oldMain = oldGui:FindFirstChild("Main")
+        if oldMain then
+            oldMain.Position = UDim2.new(0.5, 0, 0.5, 0)
+            oldMain.Visible = true
+            print("[KYZEN] Already running - put the same GUI back in the middle")
+        end
+        return true
+    end
+    if getgenv then
+        local inst = getgenv().KYZENPacketLagger_Instance
+        if inst and type(inst.Stop) == "function" then pcall(inst.Stop) end
+    end
+    pcall(function() oldGui:Destroy() end)
+    return false
+end
+if handleReExecute() then return end
+
+-- ============ THEME ============
+local PURPLE       = Color3.fromRGB(245, 245, 245)
+local PURPLE_SOFT  = Color3.fromRGB(220, 220, 220)
+local PURPLE_DEEP  = Color3.fromRGB(175, 175, 175)
+local PURPLE_GLOW  = Color3.fromRGB(255, 255, 255)
+local BG_BLACK     = Color3.fromRGB(12, 12, 16)
+local BG_PANEL     = Color3.fromRGB(25, 25, 25)
+local BG_INPUT     = Color3.fromRGB(38, 38, 38)
+local BG_HOVER     = Color3.fromRGB(58, 58, 58)
+local TEXT_WHITE   = Color3.fromRGB(245, 245, 250)
+local TEXT_DIM     = Color3.fromRGB(185, 185, 185)
+local STROKE       = Color3.fromRGB(105, 105, 105)
+
+-- ============ SFX ============
+local sfxFolder = Instance.new("Folder")
+sfxFolder.Name = "KYZENLaggerSFX"
+sfxFolder.Parent = SoundService
+
+local function makeSfx(name, id, vol, pitch)
+    local s = Instance.new("Sound")
+    s.Name = name
+    s.SoundId = "rbxassetid://" .. tostring(id)
+    s.Volume = vol or 0.5
+    s.PlaybackSpeed = pitch or 1
+    s.Parent = sfxFolder
+    return s
+end
+
+local SFX = {
+    Click     = makeSfx("Click",     9114282417, 0.35, 1.0),
+    Hover     = makeSfx("Hover",     9114294822, 0.15, 1.4),
+    Start     = makeSfx("Start",     9114300981, 0.55, 0.9),
+    Stop      = makeSfx("Stop",      9114303932, 0.45, 0.75),
+    Toggle    = makeSfx("Toggle",    9114307441, 0.40, 1.2),
+    Keybind   = makeSfx("Keybind",   9114310303, 0.40, 1.6),
+    Saved     = makeSfx("Saved",     9114313755, 0.40, 1.3),
+    Error     = makeSfx("Error",     9114316718, 0.40, 0.6),
+}
+
+local function playSfx(name)
+    local s = SFX[name]
+    if not s then return end
+    s:Stop()
+    s:Play()
+end
+
+local function tween(obj, props, t)
+    TweenService:Create(obj, TweenInfo.new(t or 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
+end
+
+-- ============ GUI ============
+local gui = Instance.new("ScreenGui")
+gui.Name = "KYZENPacketLagger"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999
+gui.Parent = LP:WaitForChild("PlayerGui")
+
+local Main = Instance.new("Frame", gui)
+Main.Size = UDim2.new(0, 300, 0, 420)
+Main.AnchorPoint = Vector2.new(0.5, 0.5)
+Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+local MainScale = Instance.new("UIScale")
+MainScale.Scale = 0.8
+MainScale.Parent = Main
+gui:SetAttribute("Version", SCRIPT_VERSION)
+if getgenv then
+    getgenv().KYZENPacketLagger_Instance = {Version = SCRIPT_VERSION, Gui = gui}
+end
+Main.BackgroundColor3 = BG_BLACK
+Main.BackgroundTransparency = 1
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 18)
+
+-- ============ MAIN BACKGROUND IMAGE ============
+local MainBackground = Instance.new("ImageLabel")
+MainBackground.Name = "KYZENBackground"
+MainBackground.Parent = Main
+MainBackground.BackgroundTransparency = 1
+MainBackground.BorderSizePixel = 0
+MainBackground.Position = UDim2.new(0, 0, 0, 0)
+MainBackground.Size = UDim2.new(1, 0, 1, 0)
+MainBackground.Image = "rbxassetid://139714526689979"
+MainBackground.ImageTransparency = 0.25
+MainBackground.ScaleType = Enum.ScaleType.Crop
+MainBackground.ZIndex = 1
+Instance.new("UICorner", MainBackground).CornerRadius = UDim.new(0, 18)
+
+local MainStroke = Instance.new("UIStroke", Main)
+MainStroke.Color = STROKE
+MainStroke.Thickness = 1
+MainStroke.Transparency = 0.4
+MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+-- ============ TOP BAR ============
+local TopBar = Instance.new("Frame", Main)
+TopBar.Size = UDim2.new(1, 0, 0, 52)
+TopBar.BackgroundTransparency = 1
+TopBar.BorderSizePixel = 0
+TopBar.ZIndex = 3
+
+local Title = Instance.new("TextLabel", TopBar)
+Title.BackgroundTransparency = 1
+Title.Position = UDim2.new(0, 16, 0, 0)
+Title.Size = UDim2.new(1, -100, 1, 0)
+Title.Text = "KYZEN Packet Lagger"
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 16
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.TextYAlignment = Enum.TextYAlignment.Center
+Title.TextColor3 = TEXT_WHITE
+Title.ZIndex = 4
+
+local function makeTopBtn(parent, text, x)
+    local b = Instance.new("TextButton", parent)
+    b.Size = UDim2.new(0, 32, 0, 32)
+    b.Position = UDim2.new(1, x, 0.5, -16)
+    b.BackgroundColor3 = BG_INPUT
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 14
+    b.TextColor3 = TEXT_WHITE
+    b.AutoButtonColor = false
+    b.ZIndex = 5
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
+    return b
+end
+
+local CollapseBtn = makeTopBtn(TopBar, "−", -44)
+local LockBtn = makeTopBtn(TopBar, "🔓", -80)
+LockBtn.TextSize = 16
+
+-- ============ MINI PANEL ============
+local MiniPanel = Instance.new("TextButton", Main)
+MiniPanel.Name = "MiniPanel"
+MiniPanel.Visible = false
+MiniPanel.Position = UDim2.new(0, 12, 0, 52)
+MiniPanel.Size = UDim2.new(1, -24, 0, 52)
+MiniPanel.BackgroundTransparency = 0
+MiniPanel.BackgroundColor3 = Color3.fromRGB(12, 92, 205)
+MiniPanel.BorderSizePixel = 0
+MiniPanel.Text = "" -- text is drawn by MiniStartText above the background image
+MiniPanel.AutoButtonColor = false
+MiniPanel.ZIndex = 4
+local MiniStartImage = Instance.new("ImageLabel")
+MiniStartImage.Name = "StartBackgroundImage"
+MiniStartImage.Parent = MiniPanel
+MiniStartImage.BackgroundTransparency = 1
+MiniStartImage.BorderSizePixel = 0
+MiniStartImage.Size = UDim2.new(1, 0, 1, 0)
+MiniStartImage.Position = UDim2.new(0, 0, 0, 0)
+MiniStartImage.Image = "rbxassetid://139714526689979"
+MiniStartImage.ScaleType = Enum.ScaleType.Crop
+MiniStartImage.ZIndex = 5
+MiniStartImage.Active = false
+MiniStartImage.Visible = false -- use the blue button background, not the old image
+Instance.new("UICorner", MiniPanel).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", MiniStartImage).CornerRadius = UDim.new(0, 12)
+local MiniStartText = Instance.new("TextLabel")
+MiniStartText.Name = "StartText"
+MiniStartText.Parent = MiniPanel
+MiniStartText.BackgroundTransparency = 1
+MiniStartText.Size = UDim2.new(1, 0, 1, 0)
+MiniStartText.Position = UDim2.new(0, 0, 0, 0)
+MiniStartText.Text = "⚡ S T A R T ⚡"
+MiniStartText.Font = Enum.Font.GothamBold
+MiniStartText.TextSize = 24
+MiniStartText.TextColor3 = Color3.fromRGB(255, 255, 255)
+MiniStartText.TextStrokeColor3 = Color3.fromRGB(0, 35, 100)
+MiniStartText.TextStrokeTransparency = 0.25
+MiniStartText.ZIndex = 6
+MiniStartText.Active = false
+local MiniGradient = Instance.new("UIGradient", MiniPanel)
+MiniGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 135, 255)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 75, 190)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 115, 235)),
+})
+MiniGradient.Rotation = 90
+local MiniStroke = Instance.new("UIStroke", MiniPanel)
+MiniStroke.Color = Color3.fromRGB(90, 195, 255)
+MiniStroke.Thickness = 1.5
+MiniStroke.Transparency = 0.08
+
+-- ============ BODY ============
+local BodyClip = Instance.new("Frame", Main)
+BodyClip.Name = "BodyClip"
+BodyClip.Position = UDim2.new(0, 0, 0, 52)
+BodyClip.Size = UDim2.new(1, 0, 1, -52)
+BodyClip.BackgroundTransparency = 1
+BodyClip.ClipsDescendants = true
+BodyClip.ZIndex = 2
+
+local Body = Instance.new("Frame", BodyClip)
+Body.Position = UDim2.new(0, 0, 0, 0)
+Body.Size = UDim2.new(1, 0, 1, 0)
+Body.BackgroundTransparency = 1
+Body.ZIndex = 2
+
+local ContentBox = Instance.new("Frame", Body)
+ContentBox.Name = "ContentBox"
+ContentBox.Position = UDim2.new(0, 12, 0, 4)
+ContentBox.Size = UDim2.new(1, -24, 1, -12)
+ContentBox.BackgroundColor3 = BG_PANEL
+ContentBox.BackgroundTransparency = 0.2
+ContentBox.BorderSizePixel = 0
+ContentBox.ZIndex = 2
+Instance.new("UICorner", ContentBox).CornerRadius = UDim.new(0, 14)
+
+local Pad = Instance.new("UIPadding", ContentBox)
+Pad.PaddingTop = UDim.new(0, 10)
+Pad.PaddingBottom = UDim.new(0, 10)
+Pad.PaddingLeft = UDim.new(0, 12)
+Pad.PaddingRight = UDim.new(0, 12)
+
+-- ============ PACKET POWER ============
+local PowerLabel = Instance.new("TextLabel", ContentBox)
+PowerLabel.BackgroundTransparency = 1
+PowerLabel.Size = UDim2.new(1, 0, 0, 14)
+PowerLabel.Text = "PACKET POWER"
+PowerLabel.Font = Enum.Font.GothamBold
+PowerLabel.TextSize = 11
+PowerLabel.TextXAlignment = Enum.TextXAlignment.Left
+PowerLabel.TextColor3 = TEXT_DIM
+PowerLabel.ZIndex = 3
+
+local PowerRow = Instance.new("Frame", ContentBox)
+PowerRow.Position = UDim2.new(0, 0, 0, 22)
+PowerRow.Size = UDim2.new(1, 0, 0, 40)
+PowerRow.BackgroundTransparency = 1
+PowerRow.ZIndex = 3
+
+local function makeRoundBtn(parent, text, x, w)
+    local b = Instance.new("TextButton", parent)
+    b.Size = UDim2.new(0, w or 40, 1, 0)
+    b.Position = UDim2.new(0, x, 0, 0)
+    b.BackgroundColor3 = BG_INPUT
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 18
+    b.TextColor3 = TEXT_WHITE
+    b.AutoButtonColor = false
+    b.ZIndex = 4
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 12)
+    return b
+end
+
+local Minus = makeRoundBtn(PowerRow, "−", 0, 40)
+local Plus  = makeRoundBtn(PowerRow, "+", 236, 40)
+
+local IntBox = Instance.new("TextBox", PowerRow)
+IntBox.Position = UDim2.new(0, 48, 0, 0)
+IntBox.Size = UDim2.new(0, 180, 1, 0)
+IntBox.BackgroundColor3 = BG_INPUT
+IntBox.BorderSizePixel = 0
+IntBox.Text = "10000"
+IntBox.PlaceholderText = "power"
+IntBox.Font = Enum.Font.GothamBold
+IntBox.TextSize = 18
+IntBox.TextColor3 = PURPLE_GLOW
+IntBox.PlaceholderColor3 = TEXT_DIM
+IntBox.ClearTextOnFocus = false
+IntBox.ZIndex = 4
+Instance.new("UICorner", IntBox).CornerRadius = UDim.new(0, 12)
+
+-- ============ KEYBIND ============
+local KeyCard = Instance.new("Frame", ContentBox)
+KeyCard.Position = UDim2.new(0, 0, 0, 74)
+KeyCard.Size = UDim2.new(1, 0, 0, 44)
+KeyCard.BackgroundColor3 = BG_INPUT
+KeyCard.BorderSizePixel = 0
+KeyCard.ZIndex = 3
+Instance.new("UICorner", KeyCard).CornerRadius = UDim.new(0, 12)
+
+local KeyLabel = Instance.new("TextLabel", KeyCard)
+KeyLabel.BackgroundTransparency = 1
+KeyLabel.Position = UDim2.new(0, 14, 0, 0)
+KeyLabel.Size = UDim2.new(0.5, 0, 1, 0)
+KeyLabel.Text = "Keybind"
+KeyLabel.Font = Enum.Font.GothamBold
+KeyLabel.TextSize = 14
+KeyLabel.TextXAlignment = Enum.TextXAlignment.Left
+KeyLabel.TextYAlignment = Enum.TextYAlignment.Center
+KeyLabel.TextColor3 = TEXT_WHITE
+KeyLabel.ZIndex = 4
+
+local KeyBtn = Instance.new("TextButton", KeyCard)
+KeyBtn.Position = UDim2.new(1, -70, 0.5, -15)
+KeyBtn.Size = UDim2.new(0, 56, 0, 30)
+KeyBtn.BackgroundColor3 = BG_PANEL
+KeyBtn.BorderSizePixel = 0
+KeyBtn.Text = "G"
+KeyBtn.Font = Enum.Font.GothamBold
+KeyBtn.TextSize = 14
+KeyBtn.TextColor3 = PURPLE_GLOW
+KeyBtn.AutoButtonColor = false
+KeyBtn.ZIndex = 4
+Instance.new("UICorner", KeyBtn).CornerRadius = UDim.new(0, 10)
+
+-- ============ START BUTTON ============
+local StartBtn = Instance.new("TextButton", ContentBox)
+StartBtn.Position = UDim2.new(0, 0, 0, 132)
+StartBtn.Size = UDim2.new(1, 0, 0, 44)
+StartBtn.BackgroundTransparency = 0
+StartBtn.BackgroundColor3 = Color3.fromRGB(12, 92, 205)
+StartBtn.BorderSizePixel = 0
+StartBtn.Text = "" -- text is drawn by StartText above the background image
+StartBtn.AutoButtonColor = false
+StartBtn.ZIndex = 4
+local StartBackgroundImage = Instance.new("ImageLabel")
+StartBackgroundImage.Name = "StartBackgroundImage"
+StartBackgroundImage.Parent = StartBtn
+StartBackgroundImage.BackgroundTransparency = 1
+StartBackgroundImage.BorderSizePixel = 0
+StartBackgroundImage.Size = UDim2.new(1, 0, 1, 0)
+StartBackgroundImage.Position = UDim2.new(0, 0, 0, 0)
+StartBackgroundImage.Image = "rbxassetid://139714526689979"
+StartBackgroundImage.ScaleType = Enum.ScaleType.Crop
+StartBackgroundImage.ZIndex = 5
+StartBackgroundImage.Active = false
+StartBackgroundImage.Visible = false -- use the blue button background, not the old image
+Instance.new("UICorner", StartBtn).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", StartBackgroundImage).CornerRadius = UDim.new(0, 14)
+local StartText = Instance.new("TextLabel")
+StartText.Name = "StartText"
+StartText.Parent = StartBtn
+StartText.BackgroundTransparency = 1
+StartText.Size = UDim2.new(1, 0, 1, 0)
+StartText.Position = UDim2.new(0, 0, 0, 0)
+StartText.Text = "⚡ S T A R T ⚡"
+StartText.Font = Enum.Font.GothamBold
+StartText.TextSize = 18
+StartText.TextColor3 = Color3.fromRGB(255, 255, 255)
+StartText.TextStrokeColor3 = Color3.fromRGB(0, 35, 100)
+StartText.TextStrokeTransparency = 0.25
+StartText.ZIndex = 6
+StartText.Active = false
+local StartGradient = Instance.new("UIGradient", StartBtn)
+StartGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 135, 255)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 75, 190)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 115, 235)),
+})
+StartGradient.Rotation = 90
+local StartStroke = Instance.new("UIStroke", StartBtn)
+StartStroke.Color = Color3.fromRGB(90, 195, 255)
+StartStroke.Thickness = 1.5
+StartStroke.Transparency = 0.08
+
+-- ============ CFRAME WALK ============
+local WalkSection = Instance.new("Frame", ContentBox)
+WalkSection.Position = UDim2.new(0, 0, 0, 188)
+WalkSection.Size = UDim2.new(1, 0, 0, 162)
+WalkSection.BackgroundColor3 = BG_INPUT
+WalkSection.BorderSizePixel = 0
+WalkSection.ZIndex = 3
+Instance.new("UICorner", WalkSection).CornerRadius = UDim.new(0, 12)
+
+local WalkPad = Instance.new("UIPadding", WalkSection)
+WalkPad.PaddingTop = UDim.new(0, 10)
+WalkPad.PaddingBottom = UDim.new(0, 10)
+WalkPad.PaddingLeft = UDim.new(0, 12)
+WalkPad.PaddingRight = UDim.new(0, 12)
+
+local WalkTitle = Instance.new("TextLabel", WalkSection)
+WalkTitle.BackgroundTransparency = 1
+WalkTitle.Size = UDim2.new(1, 0, 0, 14)
+WalkTitle.Text = "CFRAME WALK"
+WalkTitle.Font = Enum.Font.GothamBold
+WalkTitle.TextSize = 11
+WalkTitle.TextXAlignment = Enum.TextXAlignment.Left
+WalkTitle.TextColor3 = TEXT_DIM
+WalkTitle.ZIndex = 4
+
+local StudsLabel = Instance.new("TextLabel", WalkSection)
+StudsLabel.BackgroundTransparency = 1
+StudsLabel.Position = UDim2.new(0, 0, 0, 22)
+StudsLabel.Size = UDim2.new(0, 50, 0, 28)
+StudsLabel.Text = "studs"
+StudsLabel.Font = Enum.Font.Gotham
+StudsLabel.TextSize = 13
+StudsLabel.TextXAlignment = Enum.TextXAlignment.Left
+StudsLabel.TextYAlignment = Enum.TextYAlignment.Center
+StudsLabel.TextColor3 = TEXT_DIM
+StudsLabel.ZIndex = 4
+
+local StudsBox = Instance.new("TextBox", WalkSection)
+StudsBox.Position = UDim2.new(0, 54, 0, 22)
+StudsBox.Size = UDim2.new(0, 56, 0, 28)
+StudsBox.BackgroundColor3 = BG_PANEL
+StudsBox.BorderSizePixel = 0
+StudsBox.Text = "8"
+StudsBox.Font = Enum.Font.GothamBold
+StudsBox.TextSize = 14
+StudsBox.TextColor3 = PURPLE_GLOW
+StudsBox.ClearTextOnFocus = false
+StudsBox.ZIndex = 4
+Instance.new("UICorner", StudsBox).CornerRadius = UDim.new(0, 8)
+
+local WalkBtn = Instance.new("TextButton", WalkSection)
+WalkBtn.Position = UDim2.new(1, -100, 0, 22)
+WalkBtn.Size = UDim2.new(0, 100, 0, 28)
+WalkBtn.BackgroundColor3 = PURPLE
+WalkBtn.BorderSizePixel = 0
+WalkBtn.Text = "WALK OFF"
+WalkBtn.Font = Enum.Font.GothamBold
+WalkBtn.TextSize = 13
+WalkBtn.TextColor3 = Color3.fromRGB(15, 15, 15)
+WalkBtn.AutoButtonColor = false
+WalkBtn.ZIndex = 4
+Instance.new("UICorner", WalkBtn).CornerRadius = UDim.new(0, 10)
+
+local DelayLabel = Instance.new("TextLabel", WalkSection)
+DelayLabel.BackgroundTransparency = 1
+DelayLabel.Position = UDim2.new(0, 0, 0, 56)
+DelayLabel.Size = UDim2.new(0, 50, 0, 28)
+DelayLabel.Text = "delay"
+DelayLabel.Font = Enum.Font.Gotham
+DelayLabel.TextSize = 13
+DelayLabel.TextXAlignment = Enum.TextXAlignment.Left
+DelayLabel.TextYAlignment = Enum.TextYAlignment.Center
+DelayLabel.TextColor3 = TEXT_DIM
+DelayLabel.ZIndex = 4
+
+local DelayBox = Instance.new("TextBox", WalkSection)
+DelayBox.Position = UDim2.new(0, 54, 0, 56)
+DelayBox.Size = UDim2.new(0, 80, 0, 28)
+DelayBox.BackgroundColor3 = BG_PANEL
+DelayBox.BorderSizePixel = 0
+DelayBox.Text = "0.05"
+DelayBox.Font = Enum.Font.GothamBold
+DelayBox.TextSize = 14
+DelayBox.TextColor3 = PURPLE_GLOW
+DelayBox.ClearTextOnFocus = false
+DelayBox.ZIndex = 4
+Instance.new("UICorner", DelayBox).CornerRadius = UDim.new(0, 8)
+
+local AutoLabel = Instance.new("TextLabel", WalkSection)
+AutoLabel.BackgroundTransparency = 1
+AutoLabel.Position = UDim2.new(0, 0, 0, 90)
+AutoLabel.Size = UDim2.new(0, 140, 0, 28)
+AutoLabel.Text = "auto c frame"
+AutoLabel.Font = Enum.Font.Gotham
+AutoLabel.TextSize = 13
+AutoLabel.TextXAlignment = Enum.TextXAlignment.Left
+AutoLabel.TextYAlignment = Enum.TextYAlignment.Center
+AutoLabel.TextColor3 = TEXT_DIM
+AutoLabel.ZIndex = 4
+
+local AutoBtn = Instance.new("TextButton", WalkSection)
+AutoBtn.Position = UDim2.new(1, -100, 0, 90)
+AutoBtn.Size = UDim2.new(0, 100, 0, 28)
+AutoBtn.BackgroundColor3 = PURPLE
+AutoBtn.BorderSizePixel = 0
+AutoBtn.Text = "AUTO OFF"
+AutoBtn.Font = Enum.Font.GothamBold
+AutoBtn.TextSize = 13
+AutoBtn.TextColor3 = Color3.fromRGB(15, 15, 15)
+AutoBtn.AutoButtonColor = false
+AutoBtn.ZIndex = 4
+Instance.new("UICorner", AutoBtn).CornerRadius = UDim.new(0, 10)
+
+local ScaleLabel = Instance.new("TextLabel", WalkSection)
+ScaleLabel.BackgroundTransparency = 1
+ScaleLabel.Position = UDim2.new(0, 0, 0, 124)
+ScaleLabel.Size = UDim2.new(0, 50, 0, 28)
+ScaleLabel.Text = "scale"
+ScaleLabel.Font = Enum.Font.Gotham
+ScaleLabel.TextSize = 13
+ScaleLabel.TextXAlignment = Enum.TextXAlignment.Left
+ScaleLabel.TextYAlignment = Enum.TextYAlignment.Center
+ScaleLabel.TextColor3 = TEXT_DIM
+ScaleLabel.ZIndex = 4
+
+local ScaleBox = Instance.new("TextBox", WalkSection)
+ScaleBox.Position = UDim2.new(0, 54, 0, 124)
+ScaleBox.Size = UDim2.new(0, 56, 0, 28)
+ScaleBox.BackgroundColor3 = BG_PANEL
+ScaleBox.BorderSizePixel = 0
+ScaleBox.Text = "0.80"
+ScaleBox.Font = Enum.Font.GothamBold
+ScaleBox.TextSize = 14
+ScaleBox.TextColor3 = PURPLE_GLOW
+ScaleBox.ClearTextOnFocus = false
+ScaleBox.ZIndex = 4
+Instance.new("UICorner", ScaleBox).CornerRadius = UDim.new(0, 8)
+
+local ScaleMinus = Instance.new("TextButton", WalkSection)
+ScaleMinus.Position = UDim2.new(1, -100, 0, 124)
+ScaleMinus.Size = UDim2.new(0, 48, 0, 28)
+ScaleMinus.BackgroundColor3 = BG_PANEL
+ScaleMinus.BorderSizePixel = 0
+ScaleMinus.Text = "−"
+ScaleMinus.Font = Enum.Font.GothamBold
+ScaleMinus.TextSize = 16
+ScaleMinus.TextColor3 = TEXT_WHITE
+ScaleMinus.AutoButtonColor = false
+ScaleMinus.ZIndex = 4
+Instance.new("UICorner", ScaleMinus).CornerRadius = UDim.new(0, 8)
+
+local ScalePlus = Instance.new("TextButton", WalkSection)
+ScalePlus.Position = UDim2.new(1, -48, 0, 124)
+ScalePlus.Size = UDim2.new(0, 48, 0, 28)
+ScalePlus.BackgroundColor3 = BG_PANEL
+ScalePlus.BorderSizePixel = 0
+ScalePlus.Text = "+"
+ScalePlus.Font = Enum.Font.GothamBold
+ScalePlus.TextSize = 16
+ScalePlus.TextColor3 = TEXT_WHITE
+ScalePlus.AutoButtonColor = false
+ScalePlus.ZIndex = 4
+Instance.new("UICorner", ScalePlus).CornerRadius = UDim.new(0, 8)
+
+-- ============ STATE ============
+local lagging = false
+local lagThread
+local lagbackThread
+local intensity = 10000
+local toggleKey = Enum.KeyCode.G
+local toggleKeyName = "G"
+local listeningForKey = false
+local collapsed = true
+local locked = false
+local walkEnabled = false
+local FULL_H = 420
+local MINI_H = 112
+local guiScale = 0.8
+
+local walking = false
+local autoCFrame = false
+local autoThread
+local autoStartedWalk = false
+local autoStartedLag = false
+local walkThread
+local walkConnection
+local walkStuds = 8
+local walkDelay = 0.05
+
+local function clampIntensity(v)
+    v = tonumber(v)
+    if not v then return intensity end
+    return math.clamp(math.floor(v), 1, 100000)
+end
+
+local function updateIntensity()
+    intensity = clampIntensity(IntBox.Text)
+    IntBox.Text = tostring(intensity)
+end
+
+local function setIntensity(v, silent)
+    intensity = clampIntensity(v)
+    IntBox.Text = tostring(intensity)
+    if not silent then playSfx("Click") end
+end
+
+local function clampStuds(v)
+    v = tonumber(v)
+    if not v then return walkStuds end
+    return math.clamp(v, 0.5, 100)
+end
+
+local function clampDelay(v)
+    v = tonumber(v)
+    if not v then return walkDelay end
+    return math.clamp(v, 0.01, 2)
+end
+
+local function clampGuiScale(v)
+    v = tonumber(v)
+    if not v then return guiScale end
+    v = math.clamp(v, 0.5, 1.0)
+    return math.floor(v / 0.05 + 0.5) * 0.05
+end
+
+local function updateGuiScale()
+    guiScale = clampGuiScale(ScaleBox.Text)
+    ScaleBox.Text = string.format("%.2f", guiScale)
+    MainScale.Scale = guiScale
+end
+
+local function updateWalkValues()
+    walkStuds = tonumber(StudsBox.Text) or walkStuds
+    walkDelay = tonumber(DelayBox.Text) or walkDelay
+    StudsBox.Text = tostring(walkStuds)
+    DelayBox.Text = tostring(walkDelay)
+end
+
+local function keyToName(keyCode)
+    if not keyCode then return "G" end
+    return keyCode.Name
+end
+
+local function nameToKey(name)
+    if not name then return Enum.KeyCode.G end
+    local ok, key = pcall(function() return Enum.KeyCode[name] end)
+    if ok and key then return key end
+    return Enum.KeyCode.G
+end
+
+local function keyDisplayName(name)
+    if type(name) == "string" and name:sub(1, 6) == "Button" then
+        return name:sub(7)
+    end
+    return name or "G"
+end
+
+local function isGamepadKeyName(name)
+    return type(name) == "string" and (name:sub(1, 6) == "Button" or name:sub(1, 4) == "DPad")
+end
+
+local function applyKeybind(name)
+    toggleKeyName = name or "G"
+    toggleKey = nameToKey(toggleKeyName)
+    KeyBtn.Text = keyDisplayName(toggleKeyName)
+end
+
+local function paintLock()
+    LockBtn.Text = locked and "🔒" or "🔓"
+    if locked then
+        tween(LockBtn, {BackgroundColor3 = PURPLE}, 0.15)
+    else
+        tween(LockBtn, {BackgroundColor3 = BG_INPUT}, 0.15)
+    end
+end
+
+-- ============ SAVE / LOAD ============
+local function saveConfig()
+    updateIntensity()
+    updateWalkValues()
+    local cfg = {
+        Intensity = intensity,
+        Keybind   = toggleKeyName,
+        Studs     = walkStuds,
+        Delay     = walkDelay,
+        WalkEnabled = walkEnabled,
+        GuiScale  = guiScale,
+        Locked    = locked,
+        AutoCFrame = autoCFrame,
+    }
+    if getgenv then
+        pcall(function() getgenv().KYZENPacketLagger_WalkEnabled = walkEnabled end)
+    end
+    if writefile then
+        local ok = pcall(function()
+            writefile(CONFIG_FILE, HttpService:JSONEncode(cfg))
+        end)
+        if ok then playSfx("Saved") else playSfx("Error") end
+    else
+        playSfx("Error")
+    end
+end
+
+local function loadConfig()
+    if getgenv then
+        local okEnv, envVal = pcall(function() return getgenv().KYZENPacketLagger_WalkEnabled end)
+        if okEnv and type(envVal) == "boolean" then
+            walkEnabled = envVal
+        end
+    end
+    if not readfile or not isfile then return end
+    if not isfile(CONFIG_FILE) then return end
+    local ok, cfg = pcall(function()
+        return HttpService:JSONDecode(readfile(CONFIG_FILE))
+    end)
+    if ok and type(cfg) == "table" then
+        if tonumber(cfg.Intensity) then
+            intensity = clampIntensity(cfg.Intensity)
+            IntBox.Text = tostring(intensity)
+        end
+        if type(cfg.Keybind) == "string" and cfg.Keybind ~= "" then
+            applyKeybind(cfg.Keybind)
+        end
+        if tonumber(cfg.Studs) then
+            walkStuds = clampStuds(cfg.Studs)
+            StudsBox.Text = tostring(walkStuds)
+        end
+        if tonumber(cfg.Delay) then
+            walkDelay = clampDelay(cfg.Delay)
+            DelayBox.Text = tostring(walkDelay)
+        end
+        if type(cfg.WalkEnabled) == "boolean" then
+            walkEnabled = cfg.WalkEnabled
+        end
+        if type(cfg.AutoCFrame) == "boolean" then
+            autoCFrame = cfg.AutoCFrame
+        end
+        if tonumber(cfg.GuiScale) then
+            guiScale = clampGuiScale(cfg.GuiScale)
+            ScaleBox.Text = string.format("%.2f", guiScale)
+            MainScale.Scale = guiScale
+        end
+        if type(cfg.Locked) == "boolean" then
+            locked = cfg.Locked
+            paintLock()
+        end
+    end
+    if getgenv then
+        local okEnv, envVal = pcall(function() return getgenv().KYZENPacketLagger_WalkEnabled end)
+        if okEnv and type(envVal) == "boolean" then
+            walkEnabled = envVal
+        end
+    end
+end
+-- ============ EVENT ============
+local Event
+do
+    local ok, net = pcall(function()
+        local pkgs = RS:WaitForChild("Packages", 5)
+        return pkgs and pkgs:WaitForChild("Net", 5)
+    end)
+    if ok and net then
+        local kids = net:GetChildren()
+        Event = kids[6]
+    end
+end
+
+local function paintRunning()
+    -- Active state: red gradient and white STOP text.
+    local redGradient = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 75, 75)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(155, 0, 18)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(235, 35, 45)),
+    })
+    tween(StartBtn, {BackgroundColor3 = Color3.fromRGB(175, 0, 18)}, 0.15)
+    StartGradient.Color = redGradient
+    StartStroke.Color = Color3.fromRGB(255, 105, 105)
+    StartText.Text = "⚡ S T O P ⚡"
+    StartText.TextStrokeColor3 = Color3.fromRGB(100, 0, 0)
+    tween(MiniPanel, {BackgroundColor3 = Color3.fromRGB(175, 0, 18)}, 0.15)
+    MiniGradient.Color = redGradient
+    MiniStroke.Color = Color3.fromRGB(255, 105, 105)
+    MiniStartText.Text = "⚡ S T O P ⚡"
+    MiniStartText.TextStrokeColor3 = Color3.fromRGB(100, 0, 0)
+end
+
+local function paintIdle()
+    -- Idle state: restore the original electric-blue gradient.
+    local blueGradient = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 135, 255)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 75, 190)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 115, 235)),
+    })
+    tween(StartBtn, {BackgroundColor3 = Color3.fromRGB(12, 92, 205)}, 0.15)
+    StartGradient.Color = blueGradient
+    StartStroke.Color = Color3.fromRGB(90, 195, 255)
+    StartText.Text = "⚡ S T A R T ⚡"
+    StartText.TextStrokeColor3 = Color3.fromRGB(0, 35, 100)
+    tween(MiniPanel, {BackgroundColor3 = Color3.fromRGB(12, 92, 205)}, 0.15)
+    MiniGradient.Color = blueGradient
+    MiniStroke.Color = Color3.fromRGB(90, 195, 255)
+    MiniStartText.Text = "⚡ S T A R T ⚡"
+    MiniStartText.TextStrokeColor3 = Color3.fromRGB(0, 35, 100)
+end
+
+local function stopLagback()
+    if lagbackThread then
+        pcall(task.cancel, lagbackThread)
+        lagbackThread = nil
+    end
+end
+
+local function startLagback()
+    stopLagback()
+    if not Event then return end
+    local lightPayload = table.create(math.max(50, math.floor(intensity * 0.08)), function() end)
+    lagbackThread = task.spawn(function()
+        while not lagging and Event do
+            for _ = 1, 2 do
+                pcall(function() Event:FireServer(lightPayload) end)
+            end
+            task.wait(0.04)
+        end
+    end)
+end
+
+local function startLagging()
+    if lagging then return end
+    if not Event then
+        playSfx("Error"); return
+    end
+    stopLagback()
+    updateIntensity()
+    lagging = true
+    paintRunning()
+    playSfx("Start")
+
+    local payload = table.create(intensity, function() end)
+
+    lagThread = task.spawn(function()
+        while lagging do
+            for _ = 1, 4 do
+                pcall(function() Event:FireServer(payload) end)
+            end
+            task.wait(0.008)
+        end
+    end)
+end
+
+local function stopLagging()
+    if not lagging then return end
+    lagging = false
+    if lagThread then
+        pcall(task.cancel, lagThread)
+        lagThread = nil
+    end
+    if Event then
+        local burst = table.create(math.min(intensity, 25000), function() end)
+        for _ = 1, 6 do
+            pcall(function() Event:FireServer(burst) end)
+        end
+    end
+    paintIdle()
+    playSfx("Stop")
+    startLagback()
+end
+
+-- ============ IMPROVED CFRAME WALK ============
+local function paintWalkOn()
+    tween(WalkBtn, {BackgroundColor3 = Color3.fromRGB(80, 200, 140)}, 0.15)
+    WalkBtn.TextColor3 = Color3.fromRGB(15, 15, 15)
+    WalkBtn.Text = "WALK ON"
+end
+
+local function paintWalkOff()
+    tween(WalkBtn, {BackgroundColor3 = PURPLE}, 0.15)
+    WalkBtn.Text = "WALK OFF"
+end
+
+local function stopWalkThread()
+    if walkConnection then
+        walkConnection:Disconnect()
+        walkConnection = nil
+    end
+    if walkThread then
+        pcall(task.cancel, walkThread)
+        walkThread = nil
+    end
+    walking = false
+end
+
+local function startWalkThread()
+    stopWalkThread()
+    if not walkEnabled then return end
+
+    local studs = tonumber(StudsBox.Text) or 8
+    local delay = tonumber(DelayBox.Text) or 0.05
+    walkStuds = studs
+    walkDelay = delay
+    walking = true
+
+    local accumulator = 0
+
+    walkConnection = RunService.Heartbeat:Connect(function(dt)
+        if not walkEnabled then
+            stopWalkThread()
+            return
+        end
+
+        accumulator += dt
+        if accumulator < delay then return end
+        accumulator = 0
+
+        if not lagging then return end
+
+        local char = LP.Character
+        if not char then return end
+
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 then return end
+
+        local dir = hum.MoveDirection
+        if dir.Magnitude < 0.05 then return end
+
+        -- smoother horizontal projection + slight vertical damp
+        local moveDir = Vector3.new(dir.X, 0, dir.Z)
+        if moveDir.Magnitude < 0.05 then return end
+        moveDir = moveDir.Unit
+
+        -- blend a tiny bit of look direction so it feels less stiff
+        local look = hrp.CFrame.LookVector
+        local flatLook = Vector3.new(look.X, 0, look.Z)
+        if flatLook.Magnitude > 0.1 then
+            flatLook = flatLook.Unit
+            moveDir = (moveDir * 0.85 + flatLook * 0.15).Unit
+        end
+
+        pcall(function()
+            hrp.CFrame = hrp.CFrame + moveDir * studs
+        end)
+    end)
+end
+
+local function setWalkEnabled(on, skipSave)
+    walkEnabled = on
+    if on then
+        paintWalkOn()
+        startWalkThread()
+    else
+        paintWalkOff()
+        stopWalkThread()
+    end
+    if not skipSave then
+        saveConfig()
+    end
+end
+
+-- ============ AUTO C FRAME ============
+local function isHoldingBrainrot()
+    local char = LP.Character
+    if not char then return false end
+    for _, obj in ipairs({LP, char}) do
+        local a = obj:GetAttribute("Stealing") or obj:GetAttribute("IsStealing")
+            or obj:GetAttribute("Carrying") or obj:GetAttribute("HoldingBrainrot")
+        if a == true or (type(a) == "string" and a ~= "") then return true end
+    end
+    for _, child in ipairs(char:GetChildren()) do
+        if child:IsA("Tool") then
+            local n = string.lower(child.Name)
+            if n:find("brainrot") or child:GetAttribute("Brainrot") ~= nil
+                or child:FindFirstChild("Brainrot") then
+                return true
+            end
+        end
+    end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        for _, c in ipairs(hrp:GetChildren()) do
+            if (c:IsA("Weld") or c:IsA("WeldConstraint") or c:IsA("RigidConstraint"))
+                and c.Part1 and not c.Part1:IsDescendantOf(char) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function paintAuto()
+    if autoCFrame then
+        tween(AutoBtn, {BackgroundColor3 = Color3.fromRGB(80, 200, 140)}, 0.15)
+        AutoBtn.TextColor3 = Color3.fromRGB(15, 15, 15)
+        AutoBtn.Text = "AUTO ON"
+    else
+        tween(AutoBtn, {BackgroundColor3 = PURPLE}, 0.15)
+        AutoBtn.Text = "AUTO OFF"
+    end
+end
+
+local function autoRelease()
+    if not autoStartedWalk then return end
+    autoStartedWalk = false
+    if walkEnabled then
+        setWalkEnabled(false, true)
+    end
+end
+
+local function stopAutoThread()
+    if autoThread then
+        pcall(task.cancel, autoThread)
+        autoThread = nil
+    end
+    autoRelease()
+end
+
+local function startAutoThread()
+    stopAutoThread()
+    autoThread = task.spawn(function()
+        local wasHolding = false
+        while autoCFrame do
+            local holding = isHoldingBrainrot()
+            if holding and not wasHolding then
+                if not walkEnabled then
+                    setWalkEnabled(true, true)
+                    autoStartedWalk = true
+                end
+            elseif not holding then
+                autoRelease()
+            end
+            wasHolding = holding
+            task.wait(0.1)
+        end
+    end)
+end
+
+local function setAutoCFrame(on, skipSave)
+    autoCFrame = on
+    paintAuto()
+    if on then startAutoThread() else stopAutoThread() end
+    if not skipSave then saveConfig() end
+end
+
+-- ============ HOVER ============
+local function attachHover(b, baseColor)
+    baseColor = baseColor or BG_INPUT
+    b.MouseEnter:Connect(function()
+        tween(b, {BackgroundColor3 = BG_HOVER}, 0.12)
+        playSfx("Hover")
+    end)
+    b.MouseLeave:Connect(function()
+        tween(b, {BackgroundColor3 = baseColor}, 0.12)
+    end)
+end
+
+attachHover(Minus)
+attachHover(Plus)
+attachHover(KeyBtn, BG_PANEL)
+attachHover(CollapseBtn)
+
+StartBtn.MouseEnter:Connect(function()
+    playSfx("Hover")
+end)
+MiniPanel.MouseEnter:Connect(function()
+    playSfx("Hover")
+end)
+
+WalkBtn.MouseEnter:Connect(function()
+    if not walkEnabled then
+        tween(WalkBtn, {BackgroundColor3 = PURPLE_SOFT}, 0.12)
+    end
+    playSfx("Hover")
+end)
+WalkBtn.MouseLeave:Connect(function()
+    if not walkEnabled then
+        tween(WalkBtn, {BackgroundColor3 = PURPLE}, 0.12)
+    end
+end)
+
+LockBtn.MouseEnter:Connect(function()
+    tween(LockBtn, {BackgroundColor3 = BG_HOVER}, 0.12)
+    playSfx("Hover")
+end)
+LockBtn.MouseLeave:Connect(function()
+    paintLock()
+end)
+
+-- ============ CONNECTIONS ============
+IntBox.FocusLost:Connect(function()
+    updateIntensity()
+    playSfx("Click")
+    saveConfig()
+end)
+Minus.MouseButton1Click:Connect(function()
+    updateIntensity(); setIntensity(intensity - 1000); saveConfig()
+end)
+Plus.MouseButton1Click:Connect(function()
+    updateIntensity(); setIntensity(intensity + 1000); saveConfig()
+end)
+StartBtn.MouseButton1Click:Connect(function()
+    playSfx("Click")
+    if lagging then stopLagging() else startLagging() end
+end)
+MiniPanel.MouseButton1Click:Connect(function()
+    playSfx("Click")
+    if lagging then stopLagging() else startLagging() end
+end)
+
+StudsBox.FocusLost:Connect(function()
+    updateWalkValues()
+    playSfx("Click")
+    saveConfig()
+end)
+DelayBox.FocusLost:Connect(function()
+    updateWalkValues()
+    playSfx("Click")
+    saveConfig()
+end)
+WalkBtn.MouseButton1Click:Connect(function()
+    playSfx("Click")
+    autoStartedWalk = false
+    setWalkEnabled(not walkEnabled)
+end)
+AutoBtn.MouseButton1Click:Connect(function()
+    playSfx("Click")
+    setAutoCFrame(not autoCFrame)
+end)
+ScaleMinus.MouseButton1Click:Connect(function()
+    playSfx("Click")
+    guiScale = clampGuiScale(guiScale - 0.05)
+    ScaleBox.Text = string.format("%.2f", guiScale)
+    MainScale.Scale = guiScale
+    saveConfig()
+end)
+ScalePlus.MouseButton1Click:Connect(function()
+    playSfx("Click")
+    guiScale = clampGuiScale(guiScale + 0.05)
+    ScaleBox.Text = string.format("%.2f", guiScale)
+    MainScale.Scale = guiScale
+    saveConfig()
+end)
+ScaleBox.FocusLost:Connect(function()
+    updateGuiScale()
+    playSfx("Click")
+    saveConfig()
+end)
+AutoBtn.MouseEnter:Connect(function()
+    if not autoCFrame then
+        tween(AutoBtn, {BackgroundColor3 = PURPLE_SOFT}, 0.12)
+    end
+    playSfx("Hover")
+end)
+AutoBtn.MouseLeave:Connect(function() paintAuto() end)
+
+-- ============ KEYBIND ============
+KeyBtn.MouseButton1Click:Connect(function()
+    if listeningForKey then return end
+    listeningForKey = true
+    KeyBtn.Text = "..."
+    tween(KeyBtn, {BackgroundColor3 = PURPLE_DEEP}, 0.15)
+    playSfx("Keybind")
+end)
+
+UIS.InputBegan:Connect(function(input, gpe)
+    if listeningForKey then
+        local isGamepad = tostring(input.UserInputType):find("Gamepad") ~= nil
+        if input.UserInputType == Enum.UserInputType.Keyboard or isGamepad then
+            if input.KeyCode ~= Enum.KeyCode.Unknown then
+                listeningForKey = false
+                applyKeybind(keyToName(input.KeyCode))
+                tween(KeyBtn, {BackgroundColor3 = BG_PANEL}, 0.15)
+                playSfx("Keybind")
+                saveConfig()
+            end
+        end
+        return
+    end
+
+    if input.KeyCode == toggleKey then
+        if not gpe or isGamepadKeyName(toggleKeyName) then
+            playSfx("Toggle")
+            if lagging then stopLagging() else startLagging() end
+        end
+    end
+end)
+
+-- ============ MINIMIZE ============
+CollapseBtn.MouseButton1Click:Connect(function()
+    collapsed = not collapsed
+    playSfx("Click")
+    MiniPanel.Visible = collapsed
+    if collapsed then
+        CollapseBtn.Text = "+"
+        tween(Main, {Size = UDim2.new(0, 300, 0, MINI_H)}, 0.25)
+        BodyClip.Visible = false
+    else
+        CollapseBtn.Text = "−"
+        tween(Main, {Size = UDim2.new(0, 300, 0, FULL_H)}, 0.25)
+        BodyClip.Visible = true
+    end
+end)
+
+LockBtn.MouseButton1Click:Connect(function()
+    locked = not locked
+    paintLock()
+    playSfx("Toggle")
+    saveConfig()
+end)
+
+-- ============ DRAG (full + minimized) ============
+local dragging, dragStart, startPos
+
+local function beginDrag(input)
+    if locked then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+                saveConfig()
+            end
+        end)
+    end
+end
+
+TopBar.InputBegan:Connect(beginDrag)
+Title.InputBegan:Connect(beginDrag) -- title text is also a drag handle
+MiniPanel.InputBegan:Connect(beginDrag) -- minimized START bar remains draggable
+
+-- No screen-edge clamping: the panel can be moved partly or fully beyond the viewport.
+UIS.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - dragStart
+        Main.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + d.X,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y
+        )
+    end
+end)
+
+-- ============ INTRO ============
+Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+Main.Size = UDim2.new(0, 300, 0, 0)
+Main.BackgroundTransparency = 1
+
+loadConfig()
+paintLock()
+updateGuiScale()
+setWalkEnabled(walkEnabled, true)
+setAutoCFrame(autoCFrame, true)
+
+if getgenv then
+    local inst = getgenv().KYZENPacketLagger_Instance
+    if inst then
+        inst.Stop = function()
+            if lagging then stopLagging() end
+            setWalkEnabled(false, true)
+            setAutoCFrame(false, true)
+            stopLagback()
+            stopWalkThread()
+        end
+    end
+end
+
+collapsed = true
+MiniPanel.Visible = true
+CollapseBtn.Text = "+"
+BodyClip.Visible = false
+tween(Main, {Size = UDim2.new(0, 300, 0, MINI_H), BackgroundTransparency = 0}, 0.35)
+paintIdle()
+task.defer(startLagback)
